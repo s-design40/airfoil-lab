@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Airfoil Lab</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#fff;--fg:#1c2530;--card:#f3f6fa;--bd:#d5dce5;--ac:#ff6a1a;--mut:#5b6b7c}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#10161d;--fg:#e6ebf1;--card:#1a232d;--bd:#2c3846;--mut:#9aa9b8}}
+:root[data-theme="dark"]{--bg:#10161d;--fg:#e6ebf1;--card:#1a232d;--bd:#2c3846;--mut:#9aa9b8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif}
+.app{max-width:560px;margin:0 auto;padding:10px;display:grid;gap:10px;grid-template-columns:1fr}
+@media(min-width:900px){.app{grid-template-columns:1fr 320px;max-width:1100px}}
+h1{font-size:16px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px}
+.simwrap{position:relative}
+#sim{width:100%;display:block;border-radius:10px;background:#0b1d33;aspect-ratio:4/3}
+#stall{position:absolute;top:10px;right:10px;background:#e5322d;color:#fff;font-weight:700;font-size:12px;padding:5px 9px;border-radius:8px;display:none}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+.tile{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:6px}
+.tile small{display:block;color:var(--mut);font-size:10px}
+.tile b{font-size:15px}
+.ctl{margin-bottom:8px}
+.ctl label{display:flex;justify-content:space-between;font-size:12px;margin-bottom:2px}
+.ctl label b{color:var(--ac)}
+input[type=range]{width:100%;accent-color:var(--ac)}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+button{background:var(--ac);color:#fff;border:0;border-radius:16px;padding:6px 11px;font-size:12px;cursor:pointer}
+button.alt{background:transparent;color:var(--fg);border:1px solid var(--bd)}
+.chk{font-size:12px;display:flex;gap:6px;align-items:center}
+#chart{width:100%;height:auto;display:block}
+.try{font-size:12px;color:var(--mut);line-height:1.5;margin:6px 0 0;padding-left:16px}
+.leg{font-size:11px;color:var(--mut);margin-top:6px}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 8px;vertical-align:middle}
+</style>
+</head>
+<body>
+<div class="app">
+ <div class="card">
+  <h1>Airfoil Lab: how wings make lift</h1>
+  <div class="simwrap"><canvas id="sim"></canvas><div id="stall">STALL: airflow separating</div></div>
+  <div class="leg"><i style="background:hsl(215,80%,60%)"></i>slower air (higher pressure)<i style="background:hsl(0,80%,60%)"></i>faster air (lower pressure)</div>
+  <div class="tiles">
+   <div class="tile"><small>Lift coefficient</small><b id="rcl">0</b></div>
+   <div class="tile"><small>Drag coefficient</small><b id="rcd">0</b></div>
+   <div class="tile"><small>Lift / Drag</small><b id="rld">0</b></div>
+   <div class="tile"><small>Lift force</small><b id="rl">0</b></div>
+   <div class="tile"><small>Drag force</small><b id="rd">0</b></div>
+   <div class="tile"><small>Lift can hold up</small><b id="rkg">0</b></div>
+  </div>
+  <ul class="try"><li>Raise angle of attack slowly. Lift climbs, then drops at stall.</li><li>Double airspeed — lift grows about 4×.</li><li>Add camber — the wing lifts even at 0°.</li></ul>
+ </div>
+ <div class="card">
+  <div id="ctls"></div>
+  <div class="row"><button data-p="takeoff">Takeoff</button><button data-p="cruise">Cruise</button><button data-p="stall">Stall demo</button><button class="alt" id="pause">Pause</button></div>
+  <label class="chk"><input type="checkbox" id="tcol" checked>Color air by speed</label>
+  <label class="chk"><input type="checkbox" id="tarr" checked>Show force arrows</label>
+  <canvas id="chart" width="600" height="320"></canvas>
+  <div class="leg">Wing area fixed at 16 m². Stall behavior simplified for teaching.</div>
+ </div>
+</div>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var P={aoa:5,V:50,camber:2,thick:12,rho:1.225};
+var defs=[['aoa','Angle of attack',-10,25,0.5,'°'],['V','Airspeed',10,100,1,' m/s'],['camber','Camber (curvature)',0,8,0.1,'%'],['thick','Thickness',6,20,0.5,'%'],['rho','Air density',0.4,1.3,0.005,' kg/m³']];
+var inputs={},labels={};
+defs.forEach(function(d){
+  var w=document.createElement('div');w.className='ctl';
+  w.innerHTML='<label><span>'+d[1]+'</span><b></b></label><input type="range" min="'+d[2]+'" max="'+d[3]+'" step="'+d[4]+'" value="'+P[d[0]]+'">';
+  $('ctls').appendChild(w);
+  var inp=w.querySelector('input'),lb=w.querySelector('b');
+  inputs[d[0]]=inp;labels[d[0]]=lb;
+  inp.addEventListener('input',function(){P[d[0]]=+inp.value;changed();});
+});
+function syncUI(){defs.forEach(function(d){inputs[d[0]].value=P[d[0]];labels[d[0]].textContent=(+P[d[0]]).toFixed(d[0]==='rho'?2:(d[0]==='V'?0:1))+d[5];});}
+var Gm={};
+function geom(){
+  var eps=P.thick*0.0308,dl=P.camber*0.025;
+  Gm.zcx=-eps;Gm.zcy=dl;Gm.R=Math.hypot(1+eps,dl);Gm.beta=Math.atan2(dl,1+eps);
+  var pts=[],minx=1e9,maxx=-1e9,sy=0,N=120;
+  for(var i=0;i<N;i++){var th=i/N*2*Math.PI,zx=Gm.zcx+Gm.R*Math.cos(th),zy=Gm.zcy+Gm.R*Math.sin(th),m=zx*zx+zy*zy,wx=zx+zx/m,wy=zy-zy/m;pts.push([wx,wy]);if(wx<minx)minx=wx;if(wx>maxx)maxx=wx;sy+=wy;}
+  Gm.pts=pts;Gm.chord=maxx-minx;Gm.ox=(minx+maxx)/2;Gm.oy=sy/N;
+}
+function clRaw(d){return 8*Math.PI*Gm.R*Math.sin(d*Math.PI/180+Gm.beta)/Gm.chord;}
+function aS(){return 13+P.camber*0.5+(P.thick-12)*0.15;}
+var AN=-12;
+function cl(d){var s=0.9,a=aS();
+  if(d>a)return s*clRaw(a)*Math.max(0.55,1-0.05*(d-a));
+  if(d<AN)return s*clRaw(AN)*Math.max(0.55,1-0.05*(AN-d));
+  return s*clRaw(d);}
+function over(d){return Math.max(0,d-aS(),AN-d);}
+function cd(d){var c=cl(d);return 0.008+0.0004*P.thick+c*c/(Math.PI*0.85*7)+0.012*over(d);}
+var cv=$('sim'),ctx=cv.getContext('2d'),dpr=Math.min(devicePixelRatio||1,2);
+var BG='#0b1d33',paused=false;
+function resize(){var w=cv.clientWidth||600;cv.width=w*dpr;cv.height=Math.round(w*3/4*dpr);ctx.fillStyle=BG;ctx.fillRect(0,0,cv.width,cv.height);}
+addEventListener('resize',resize);
+var NP=900,px=[],py=[],qx=[],qy=[];
+function rot(dx,dy,al){var c=Math.cos(al),s=Math.sin(al);return [dx*c+dy*s,-dx*s+dy*c];}
+function unrot(x,y,al){var c=Math.cos(al),s=Math.sin(al);return [x*c-y*s,x*s+y*c];}
+function spawn(i,anyX){
+  var al=P.aoa*Math.PI/180,x=anyX?(Math.random()-0.5)*14:-7.2,y=(Math.random()-0.5)*8.6;
+  var w=unrot(x,y,al);px[i]=w[0]+Gm.ox;py[i]=w[1]+Gm.oy;qx[i]=null;
+}
+function vel(wx,wy,gam,al){
+  var w2r=wx*wx-wy*wy-4,w2i=2*wx*wy,mag=Math.hypot(w2r,w2i);
+  var sr=Math.sqrt((mag+w2r)/2),si=Math.sqrt(Math.max(0,(mag-w2r)/2));if(w2i<0)si=-si;
+  var z1r=(wx+sr)/2,z1i=(wy+si)/2,z2r=(wx-sr)/2,z2i=(wy-si)/2;
+  var d1=Math.hypot(z1r-Gm.zcx,z1i-Gm.zcy),d2=Math.hypot(z2r-Gm.zcx,z2i-Gm.zcy),zr,zi,d;
+  if(d1>=d2){zr=z1r;zi=z1i;d=d1;}else{zr=z2r;zi=z2i;d=d2;}
+  if(d<Gm.R)return null;
+  var qr=zr-Gm.zcx,qi=zi-Gm.zcy,q2r=qr*qr-qi*qi,q2i=2*qr*qi,m2=q2r*q2r+q2i*q2i,ca=Math.cos(al),sa=Math.sin(al),R2=Gm.R*Gm.R;
+  var t2r=R2*(ca*q2r+sa*q2i)/m2,t2i=R2*(sa*q2r-ca*q2i)/m2,g=gam/(2*Math.PI*d*d);
+  var dWr=ca-t2r+g*qi,dWi=-sa-t2i+g*qr;
+  var zm=zr*zr+zi*zi,z2r_=zr*zr-zi*zi,z2i_=2*zr*zi,Dr=1-z2r_/(zm*zm),Di=z2i_/(zm*zm),Dm=Math.max(Dr*Dr+Di*Di,0.02);
+  var u=(dWr*Dr+dWi*Di)/Dm,v=-((dWi*Dr-dWr*Di)/Dm),sp=Math.hypot(u,v);
+  if(sp>3.5){u*=3.5/sp;v*=3.5/sp;}
+  return [u,v];
+}
+function arrow(x0,y0,x1,y1,col,txt){
+  var a=Math.atan2(y1-y0,x1-x0),h=9*dpr;
+  ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=3*dpr;
+  ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x1-h*Math.cos(a-0.45),y1-h*Math.sin(a-0.45));ctx.lineTo(x1-h*Math.cos(a+0.45),y1-h*Math.sin(a+0.45));ctx.closePath();ctx.fill();
+  ctx.font='bold '+(13*dpr)+'px system-ui,Arial';ctx.fillText(txt,x1+6*dpr,y1+(y1<y0?-4*dpr:14*dpr));
+}
+var S_=16,stalled=false;
+function frame(){
+  var W=cv.width,H=cv.height,S=W/14,cx=W/2,cy=H/2,al=P.aoa*Math.PI/180;
+  var c=cl(P.aoa),gam=c/0.9*Gm.chord/2;
+  if(!paused){
+    ctx.fillStyle='rgba(11,29,51,0.2)';ctx.fillRect(0,0,W,H);
+    var dt=(0.012+0.0006*P.V)*1.4,col=$('tcol').checked,st=stalled;
+    ctx.lineWidth=1.6*dpr;
+    for(var i=0;i<NP;i++){
+      var v=vel(px[i],py[i],gam,al);
+      if(!v){spawn(i,false);continue;}
+      var dx=px[i]-Gm.ox,dy=py[i]-Gm.oy,p0=rot(dx,dy,al),sp=Math.hypot(v[0],v[1]),f=1;
+      if(st&&Math.abs(p0[0])<4&&((P.aoa>0&&p0[1]>-0.2&&p0[1]<1.8)||(P.aoa<0&&p0[1]<0.2&&p0[1]>-1.8))&&p0[0]>-0.8){f=0.45;px[i]+=(Math.random()-0.5)*0.07;py[i]+=(Math.random()-0.5)*0.07;}
+      px[i]+=v[0]*dt*f;py[i]+=v[1]*dt*f;
+      var p1=rot(px[i]-Gm.ox,py[i]-Gm.oy,al);
+      if(p1[0]>7.2||Math.abs(p1[1])>4.6||isNaN(p1[0])){spawn(i,false);continue;}
+      var x1=cx+p1[0]*S,y1=cy-p1[1]*S;
+      if(qx[i]!==null){
+        var t=Math.min(1,Math.max(0,(sp-0.6)/0.9));
+        ctx.strokeStyle=col?'hsl('+Math.round(215-t*215)+',85%,62%)':'#9ec9ff';
+        ctx.beginPath();ctx.moveTo(qx[i],qy[i]);ctx.lineTo(x1,y1);ctx.stroke();
+      }
+      qx[i]=x1;qy[i]=y1;
+    }
+  }
+  ctx.beginPath();
+  for(var k=0;k<Gm.pts.length;k++){var q=rot(Gm.pts[k][0]-Gm.ox,Gm.pts[k][1]-Gm.oy,al),X=cx+q[0]*S,Y=cy-q[1]*S;if(k)ctx.lineTo(X,Y);else ctx.moveTo(X,Y);}
+  ctx.closePath();ctx.fillStyle='#e8edf2';ctx.fill();ctx.strokeStyle='#ff6a1a';ctx.lineWidth=2*dpr;ctx.stroke();
+  if($('tarr').checked){
+    var Lp=Math.max(-150,Math.min(150,c*70))*dpr,Dp=Math.min(150,cd(P.aoa)*1100)*dpr;
+    arrow(cx,cy,cx,cy-Lp,'#3ddc84','Lift');
+    arrow(cx,cy,cx+Dp,cy,'#ffd23f','Drag');
+  }
+  ctx.fillStyle='#cfe3ff';ctx.font=(12*dpr)+'px system-ui,Arial';ctx.fillText('Airflow →',10*dpr,20*dpr);
+  requestAnimationFrame(frame);
+}
+function drawChart(){
+  var c=$('chart'),g=c.getContext('2d'),W=c.width,H=c.height,L=44,B=34,T=14,R=12;
+  var cs=getComputedStyle(document.body),mut='#8795a5';
+  g.clearRect(0,0,W,H);
+  var mn=-1.2,mx=2.2,x0=-10,x1=25;
+  function X(a){return L+(a-x0)/(x1-x0)*(W-L-R);}
+  function Y(v){return T+(mx-v)/(mx-mn)*(H-T-B);}
+  g.strokeStyle=mut;g.lineWidth=1;g.beginPath();g.moveTo(L,T);g.lineTo(L,H-B);g.lineTo(W-R,H-B);g.stroke();
+  g.globalAlpha=0.4;g.beginPath();g.moveTo(L,Y(0));g.lineTo(W-R,Y(0));g.moveTo(X(0),T);g.lineTo(X(0),H-B);g.stroke();g.globalAlpha=1;
+  g.fillStyle=mut;g.font='20px system-ui,Arial';
+  g.fillText('Lift coefficient vs angle',L+6,T+16);
+  g.fillText('angle of attack (°)',W/2-60,H-6);
+  [-10,0,10,20].forEach(function(a){g.fillText(a,X(a)-8,H-B+18);});
+  [0,1,2].forEach(function(v){g.fillText(v,L-22,Y(v)+6);});
+  g.strokeStyle='#ff6a1a';g.lineWidth=3;g.beginPath();
+  for(var a=x0;a<=x1;a+=0.5){var v=cl(a);if(a===x0)g.moveTo(X(a),Y(v));else g.lineTo(X(a),Y(v));}
+  g.stroke();
+  g.fillStyle='#e5322d';g.beginPath();g.arc(X(P.aoa),Y(cl(P.aoa)),8,0,7);g.fill();
+}
+function refresh(){
+  var c=cl(P.aoa),d=cd(P.aoa),q=0.5*P.rho*P.V*P.V,L=q*S_*c,D=q*S_*d;
+  stalled=over(P.aoa)>0;
+  $('stall').style.display=stalled?'block':'none';
+  $('rcl').textContent=c.toFixed(2);$('rcd').textContent=d.toFixed(3);
+  $('rld').textContent=(c/d).toFixed(1);
+  $('rl').textContent=Math.round(L).toLocaleString()+' N';$('rd').textContent=Math.round(D).toLocaleString()+' N';
+  $('rkg').textContent=Math.round(L/9.81).toLocaleString()+' kg';
+  drawChart();
+}
+function changed(){syncUI();geom();refresh();if(paused){ctx.fillStyle=BG;ctx.fillRect(0,0,cv.width,cv.height);}}
+var presets={takeoff:{aoa:10,V:40,camber:4,thick:12,rho:1.225},cruise:{aoa:2,V:85,camber:2,thick:12,rho:0.7},stall:{aoa:20,V:50,camber:2,thick:12,rho:1.225}};
+document.querySelectorAll('button[data-p]').forEach(function(b){b.onclick=function(){var p=presets[b.dataset.p];for(var k in p)P[k]=p[k];changed();};});
+$('pause').onclick=function(){paused=!paused;this.textContent=paused?'Resume':'Pause';};
+resize();geom();syncUI();refresh();
+for(var i=0;i<NP;i++)spawn(i,true);
+frame();
+})();
+</script>
+</body>
+</html>
